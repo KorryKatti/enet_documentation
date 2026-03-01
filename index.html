@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>ENet C++ Documentation</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <link rel="stylesheet" type="text/css" href="styles.css">
+</head>
+
+<body class="light-mode">
+
+    <div class="top-bar">
+        <button id="theme-toggle">Switch to Dark Mode</button>
+    </div>
+
+    <h1>ENet Networking Library: The Beginner's Guide (C++)</h1>
+    <p><em>A reliable UDP networking layer for C++</em></p>
+
+    <div class="intro-box">
+        <strong>Why this site exists:</strong> Finding good, easy-to-understand documentation for ENet can be incredibly
+        frustrating for beginners. The <a href="http://enet.bespin.org/usergroup0.html">official docs</a> are sparse, and most tutorials are outdated. I built this page as a
+        simple place to learn how to use ENet specifically with <strong>C++</strong>. Made it cause the game i was making needed multiplayer features and i couldn't really understand much of the docs
+    </div>
+
+    <hr>
+
+    <div class="toc">
+        <h2>Table of Contents</h2>
+        <ul>
+            <li><a href="#introduction">1. Introduction</a></li>
+            <li><a href="#installation">2. Installation</a></li>
+            <li><a href="#initialization">3. Initialization</a></li>
+            <li><a href="#hosts">4. Server / Client Hosts</a></li>
+            <li><a href="#connecting">5. Establishing Connection</a></li>
+            <li><a href="#events">6. Event Polling</a></li>
+            <li><a href="#sending">7. Sending Packets</a></li>
+            <li><a href="#advanced">8. Advanced Control</a></li>
+            <li><a href="#chat-example">9. Example: Simple Chat App</a></li>
+        </ul>
+    </div>
+
+    <hr>
+
+    <h2 id="introduction">1. Introduction</h2>
+    <p>ENet is a simple and robust network communication layer on top of UDP (User Datagram Protocol). It provides an
+        interface for reliable, in-order delivery of packets, making it highly suitable for games and real-time
+        applications where standard TCP may introduce unacceptable latency due to head-of-line blocking.</p>
+
+    <p>Key Features:</p>
+    <ul>
+        <li><strong>Multi-Channel Delivery:</strong> Prevents head-of-line blocking by routing packet streams through
+            distinct channels.</li>
+        <li><strong>Reliability:</strong> Offers reliable, sequenced delivery of packets on top of normal UDP.</li>
+        <li><strong>Simplicity:</strong> Easy to integrate into existing C++ projects.</li>
+    </ul>
+
+    <h2 id="installation">2. Installation</h2>
+    <p>To use ENet, include the main header file in your source code and link against the ENet library.</p>
+    <pre><code>#include &lt;enet/enet.h&gt;
+#include &lt;iostream&gt;</code></pre>
+    <p>Note: On Linux, link with <code>-lenet</code>. On Windows, link with <code>enet.lib</code> (or
+        <code>enet64.lib</code>), <code>ws2_32.lib</code>, and <code>winmm.lib</code>.</p>
+
+    <h2 id="initialization">3. Initialization</h2>
+    <p>You must initialize the ENet library before you can use it, and deinitialize it before your program exits.</p>
+    <pre><code>if (enet_initialize() != 0) {
+    std::cerr &lt;&lt; "An error occurred while initializing ENet.\n";
+    return 1;
+}
+atexit(enet_deinitialize);</code></pre>
+
+    <h2 id="hosts">4. Server / Client Hosts</h2>
+    <p>Connections are managed by hosts. A server binds to a specific port, while a client usually lets the OS assign a
+        port.</p>
+
+    <h3>Server Creation:</h3>
+    <pre><code>ENetAddress address;
+ENetHost* server;
+
+// Bind the server to the default localhost and port 1234
+address.host = ENET_HOST_ANY;
+address.port = 1234;
+
+server = enet_host_create(&address, 
+    32,   // allow up to 32 clients and/or outgoing connections
+    2,    // allow up to 2 channels to be used, 0 and 1
+    0,    // assume any amount of incoming bandwidth
+    0);   // assume any amount of outgoing bandwidth
+
+if (server == nullptr) {
+    std::cerr &lt;&lt; "An error occurred while trying to create an ENet server host.\n";
+    exit(1);
+}</code></pre>
+
+    <h3>Client Creation:</h3>
+    <pre><code>ENetHost* client;
+
+client = enet_host_create(nullptr, // create a client host 
+    1,    // only allow 1 outgoing connection
+    2,    // allow up 2 channels to be used, 0 and 1
+    0,    // assume any amount of incoming bandwidth
+    0);   // assume any amount of outgoing bandwidth
+
+if (client == nullptr) {
+    std::cerr &lt;&lt; "An error occurred while trying to create an ENet client host.\n";
+    exit(1);
+}</code></pre>
+
+    <h2 id="connecting">5. Establishing Connection</h2>
+    <p>A client initiates a connection to a server using the <code>enet_host_connect</code> function.</p>
+    <pre><code>ENetAddress address;
+ENetEvent event;
+ENetPeer* peer;
+
+// Connect to localhost:1234
+enet_address_set_host(&address, "127.0.0.1");
+address.port = 1234;
+
+peer = enet_host_connect(client, &address, 2, 0);
+
+if (peer == nullptr) {
+    std::cerr &lt;&lt; "No available peers for initiating an ENet connection.\n";
+    exit(1);
+}
+
+// Wait up to 5 seconds for the connection attempt to succeed.
+if (enet_host_service(client, &event, 5000) > 0 &&
+    event.type == ENET_EVENT_TYPE_CONNECT) {
+    std::cout &lt;&lt; "Connection to 127.0.0.1:1234 succeeded.\n";
+} else {
+    enet_peer_reset(peer);
+    std::cout &lt;&lt; "Connection to 127.0.0.1:1234 failed.\n";
+}</code></pre>
+
+    <h2 id="events">6. Event Polling</h2>
+    <p>ENet operates primarily through an event loop. You process incoming datagrams and events by calling
+        <code>enet_host_service</code>.</p>
+    <pre><code>ENetEvent event;
+
+// Poll for network events
+while (enet_host_service(server, &event, 1000) > 0) {
+    switch (event.type) {
+        case ENET_EVENT_TYPE_CONNECT:
+            std::cout &lt;&lt; "A new client connected from " 
+                      &lt;&lt; std::hex &lt;&lt; event.peer->address.host &lt;&lt; std::dec 
+                      &lt;&lt; ":" &lt;&lt; event.peer->address.port &lt;&lt; "\n";
+            break;
+
+        case ENET_EVENT_TYPE_RECEIVE:
+            std::cout &lt;&lt; "A packet of length " &lt;&lt; event.packet->dataLength
+                      &lt;&lt; " was received on channel " &lt;&lt; (int)event.channelID &lt;&lt; ".\n";
+
+            // Clean up the packet now that we're done using it.
+            enet_packet_destroy(event.packet);
+            break;
+
+        case ENET_EVENT_TYPE_DISCONNECT:
+            std::cout &lt;&lt; "Client disconnected.\n";
+            break;
+
+        case ENET_EVENT_TYPE_NONE:
+            break;
+    }
+}</code></pre>
+
+    <h2 id="sending">7. Sending Packets</h2>
+    <p>You can send reliable or unreliable packets over specific channels.</p>
+    <pre><code>// Create a reliable packet
+std::string message = "Hello Server!";
+ENetPacket* packet = enet_packet_create(message.c_str(), 
+                                         message.length() + 1, 
+                                         ENET_PACKET_FLAG_RELIABLE);
+
+// Send the packet to the peer over channel 0
+enet_peer_send(peer, 0, packet);
+
+// Optionally flush the buffers to send the packet immediately
+// enet_host_flush(host);</code></pre>
+
+    <h2 id="advanced">8. Advanced Control</h2>
+    <p><strong>Bandwidth Limitation:</strong> Determine how much bandwidth the ENet host may use.</p>
+    <pre><code>// limit incoming to 512Kbps and outgoing to 256Kbps
+enet_host_bandwidth_limit(server, 512 * 1024, 256 * 1024);</code></pre>
+
+    <p><strong>Latency/Ping:</strong> ENet automatically measures the round trip time of the connection.</p>
+    <pre><code>std::cout &lt;&lt; "Current ping to peer: " &lt;&lt; peer->roundTripTime &lt;&lt; " ms\n";</code></pre>
+
+    <h2 id="chat-example">9. Example: Simple Chat App</h2>
+    <p>The following example demonstrates a basic server and client interacting to form a chat room using Modern C++.
+    </p>
+
+    <h3>Server Code (server.cpp)</h3>
+    <pre><code>#include &lt;enet/enet.h&gt;
+#include &lt;iostream&gt;
+#include &lt;string&gt;
+
+int main() {
+    if (enet_initialize() != 0) return 1;
+    
+    ENetAddress address;
+    address.host = ENET_HOST_ANY;
+    address.port = 1234;
+    
+    ENetHost* server = enet_host_create(&address, 32, 2, 0, 0);
+    if (!server) return 1;
+    
+    std::cout &lt;&lt; "Server listening on port 1234...\n";
+    
+    ENetEvent event;
+    while (true) {
+        while (enet_host_service(server, &event, 1000) > 0) {
+            if (event.type == ENET_EVENT_TYPE_CONNECT) {
+                std::cout &lt;&lt; "User connected.\n";
+            } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                std::string msg(reinterpret_cast&lt;char*&gt;(event.packet->data), event.packet->dataLength);
+                std::cout &lt;&lt; "Received message: " &lt;&lt; msg &lt;&lt; "\n";
+                
+                // Broadcast to everyone
+                ENetPacket* broadcastPacket = enet_packet_create(
+                    event.packet->data, event.packet->dataLength, ENET_PACKET_FLAG_RELIABLE);
+                enet_host_broadcast(server, 0, broadcastPacket);
+                
+                enet_packet_destroy(event.packet);
+            } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+                std::cout &lt;&lt; "User disconnected.\n";
+            }
+        }
+    }
+    
+    enet_host_destroy(server);
+    enet_deinitialize();
+    return 0;
+}</code></pre>
+
+    <h3>Client Code (client.cpp)</h3>
+    <pre><code>#include &lt;enet/enet.h&gt;
+#include &lt;iostream&gt;
+#include &lt;string&gt;
+#include &lt;thread&gt;
+#include &lt;atomic&gt;
+
+std::atomic&lt;bool&gt; running(true);
+
+void receive_thread(ENetHost* client) {
+    ENetEvent event;
+    while (running) {
+        while (enet_host_service(client, &event, 10) > 0) {
+            if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                std::string msg(reinterpret_cast&lt;char*&gt;(event.packet->data), event.packet->dataLength);
+                std::cout &lt;&lt; "\nIncoming: " &lt;&lt; msg &lt;&lt; "\n&gt; " &lt;&lt; std::flush;
+                enet_packet_destroy(event.packet);
+            }
+        }
+    }
+}
+
+int main() {
+    if (enet_initialize() != 0) return 1;
+    
+    ENetHost* client = enet_host_create(nullptr, 1, 2, 0, 0);
+    
+    ENetAddress address;
+    enet_address_set_host(&address, "127.0.0.1");
+    address.port = 1234;
+    
+    ENetPeer* peer = enet_host_connect(client, &address, 2, 0);
+    
+    ENetEvent event;
+    if (enet_host_service(client, &event, 5000) > 0 && event.type == ENET_EVENT_TYPE_CONNECT) {
+        std::cout &lt;&lt; "Connected. Type '/quit' to exit.\n";
+    } else {
+        std::cout &lt;&lt; "Failed to connect.\n";
+        return 1;
+    }
+    
+    // Start receiving thread
+    std::thread rx(receive_thread, client);
+
+    std::string input;
+    while (true) {
+        std::cout &lt;&lt; "&gt; ";
+        std::getline(std::cin, input);
+        
+        if (input == "/quit") {
+            running = false;
+            break;
+        }
+        
+        ENetPacket* packet = enet_packet_create(input.c_str(), input.length() + 1, ENET_PACKET_FLAG_RELIABLE);
+        enet_peer_send(peer, 0, packet);
+    }
+    
+    rx.join();
+    enet_peer_disconnect(peer, 0);
+    enet_host_flush(client);
+    
+    return 0;
+}</code></pre>
+
+    <hr>
+    <p><small>&copy; ENet Beginners Documentation Project.</small></p>
+
+    <script src="app.js"></script>
+</body>
+
+</html>
